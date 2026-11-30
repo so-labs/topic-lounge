@@ -16,8 +16,6 @@ const readJsonFile = (filePath) => {
 
 const questionsData = readJsonFile(path.join(__dirname, "questions.json"));
 const promptsData = readJsonFile(path.join(__dirname, "prompts.json"));
-// 汎用NGリスト（inappropriate-words-ja）を起動時に一度だけ読み込み
-const ngWords = readJsonFile(path.join(__dirname, "..", "data", "ng-words-ja.json"));
 
 const API_KEY = process.env.GEMINI_API_KEY;
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY;
@@ -151,14 +149,12 @@ export default async function handler(request, response) {
         if (!allowedPattern.test(cleanWord)) {
             return response.status(400).json({ error: "単語のみ・10文字以内で入力してください。" });
         }
-        // 汎用NGリスト（inappropriate-words-ja）でチェック - 最低限
-        const hasNg = ngWords.some(w => cleanWord.toLowerCase().includes(w.toLowerCase()));
         // URLや記号の羅列は別途チェック
         const ngPattern = /(https?:\/\/|www\.|[<>{}[\]\\\/])/i;
-        if (ngPattern.test(cleanWord) || hasNg) {
+        if (ngPattern.test(cleanWord)) {
             return response.status(400).json({ error: "不適切なワードが含まれています。" });
         }
-        // サーバー側 Moderation API による追加チェック（ブラウザ側チェックの回避対策）
+        // サーバー側 Moderation API によるチェック
         const moderationOk = await checkWithModerationAPI(cleanWord);
         if (!moderationOk) {
             return response.status(400).json({ error: "不適切なワードが含まれています。" });

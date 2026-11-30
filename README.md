@@ -71,7 +71,7 @@ Service Worker (`sw.js`) で使用するキャッシュ名 (`CACHE_NAME`) は、
 
 - `@google/genai`: Gemini APIを呼び出すための公式SDK
 
-また、ワード指定モードのサーバー側NGワードチェックには、プロジェクトに同梱された `data/ng-words-ja.json` を使用しています。このファイルは [MosasoM/inappropriate-words-ja][inappropriate-words-ja] のNGワードリスト（性的表現・攻撃的表現）をJSON形式に変換してローカルに保持したものです（MITライセンス）。
+また、不適切なコンテンツのチェックには OpenAI Moderation API を使用しています（お題生成のワード指定モードと、直前リレー小説の共通設定・本文が対象です）。
 
 ### 3) 環境変数の設定（必須）
 
@@ -80,11 +80,11 @@ Service Worker (`sw.js`) で使用するキャッシュ名 (`CACHE_NAME`) は、
 |変数名|用途|取得先|
 |---|---|---|
 |`GEMINI_API_KEY`|Gemini APIの呼び出し|[Google AI Studio][gemini]|
-|`OPENAI_API_KEY`|OpenAI Moderation APIによる不適切コンテンツの追加チェック|[OpenAI Platform][openai]|
+|`OPENAI_API_KEY`|OpenAI Moderation APIによる不適切コンテンツのチェック|[OpenAI Platform][openai]|
 |`TURNSTILE_SECRET_KEY`|Cloudflare Turnstileのトークン検証|[Cloudflare Dashboard][cloudflare-turnstile]|
 
 > [!WARNING]
-> `OPENAI_API_KEY` が未設定の場合、ワード指定モードで入力されたワードをサーバー側でModeration APIにより検証できないため、**安全側に倒してリクエストが拒否**されます。
+> `OPENAI_API_KEY` が未設定の場合、ワード指定モードのワードと、直前リレー小説の共通設定・本文をサーバー側でModeration APIにより検証できないため、**安全側に倒してリクエストが拒否**されます。
 
 **ローカル開発の場合**:
 
@@ -165,4 +165,3 @@ vercel link
 [gemini]: https://ai.google.dev/
 [openai]: https://platform.openai.com/
 [cloudflare-turnstile]: https://dash.cloudflare.com/?to=/:account/turnstile
-[inappropriate-words-ja]: https://github.com/MosasoM/inappropriate-words-ja

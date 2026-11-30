@@ -15,6 +15,52 @@ const readJsonFile = (filePath) => {
 };
 
 const API_KEY = process.env.GEMINI_API_KEY;
+const OPENAI_API_KEY = process.env.OPENAI_API_KEY;
+
+// OpenAI Moderation API で複数のテキストをまとめてチェックする
+// 戻り値: { ok: true } | { ok: false, flaggedKey: string | null }
+// flaggedKey は不適切と判定された入力のキー。チェック自体を行えなかった場合
+// （キー未設定・APIエラー・結果数の不一致）は安全側に倒し、flaggedKey: null で ok: false を返す
+async function checkWithModerationAPI(inputs) {
+    if (!OPENAI_API_KEY) {
+        console.warn("[relay] OPENAI_API_KEY が未設定のため、Moderation APIによるチェックを行えません。安全側に倒して送信を拒否します。");
+        return { ok: false, flaggedKey: null };
+    }
+    try {
+        const res = await fetch("https://api.openai.com/v1/moderations", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": `Bearer ${OPENAI_API_KEY}`,
+            },
+            body: JSON.stringify({ model: "omni-moderation-latest", input: inputs.map(i => i.text) }),
+        });
+        if (!res.ok) {
+            console.error(`[relay] Moderation API エラー (HTTP ${res.status})`);
+            return { ok: false, flaggedKey: null };
+        }
+        const data = await res.json();
+        const results = Array.isArray(data?.results) ? data.results : [];
+        if (results.length !== inputs.length) {
+            console.error("[relay] Moderation API の結果数が入力と一致しませんでした。");
+            return { ok: false, flaggedKey: null };
+        }
+        for (let idx = 0; idx < results.length; idx++) {
+            if (results[idx]?.flagged) {
+                const flaggedCategories = Object.entries(results[idx]?.categories || {})
+                    .filter(([, val]) => val)
+                    .map(([key]) => key)
+                    .join(", ");
+                console.warn(`[relay] Moderation API: 不適切なコンテンツを検出しました (対象: ${inputs[idx].key}, 理由: ${flaggedCategories || '不明'})`);
+                return { ok: false, flaggedKey: inputs[idx].key };
+            }
+        }
+        return { ok: true };
+    } catch (err) {
+        console.error("[relay] Moderation API 呼び出し失敗:", err.message);
+        return { ok: false, flaggedKey: null };
+    }
+}
 
 // AIが生成する1ターンあたりの最大文字数（履歴・コンテキストの肥大化防止用）
 const MAX_STORY_CHARS = 500;
@@ -90,6 +136,36 @@ export default async function handler(request, response) {
     if (!API_KEY) {
         console.error("[relay] エラー: APIキーが設定されていません。");
         return response.status(500).json({ error: "APIキーが設定されていません。" });
+    }
+
+    // OpenAI Moderation API によるチェック（共通設定と、最新の自分のターンが対象）
+    const moderationInputs = [];
+    if (cleanSetting) {
+        moderationInputs.push({ key: 'setting', text: cleanSetting });
+    }
+    let latestUserText = '';
+    if (Array.isArray(history)) {
+        for (let i = history.length - 1; i >= 0; i--) {
+            if (history[i]?.role === 'user') {
+                latestUserText = String(history[i].content || '').trim().slice(0, 500);
+                break;
+            }
+        }
+    }
+    if (latestUserText) {
+        moderationInputs.push({ key: 'story', text: latestUserText });
+    }
+    if (moderationInputs.length > 0) {
+        const moderation = await checkWithModerationAPI(moderationInputs);
+        if (!moderation.ok) {
+            if (moderation.flaggedKey === 'setting') {
+                return response.status(400).json({ error: "共通設定に不適切な表現が含まれています。最初からやり直して、設定を変更してください。" });
+            }
+            if (moderation.flaggedKey === 'story') {
+                return response.status(400).json({ error: "入力した文章に不適切な表現が含まれています。内容を修正してください。" });
+            }
+            return response.status(500).json({ error: "コンテンツの確認ができなかったため、送信できませんでした。しばらく経ってから再度お試しください。" });
+        }
     }
 
     // 直前Nターンの履歴のみを抽出（Nは keepTurns: 2~4, デフォルト3）
