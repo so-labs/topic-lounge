@@ -57,6 +57,11 @@ export function initRelay() {
     const modelSelect = document.getElementById('modelSelect');
     const memorySelect = document.getElementById('relayMemorySelect');
 
+    const generateTitleBtn = document.getElementById('relayGenerateTitleBtn');
+    const titleResult = document.getElementById('relayTitleResult');
+    const titleList = document.getElementById('relayTitleList');
+    const titleError = document.getElementById('relayTitleError');
+
     if (!setupView || !storyView || !finishView) return;
 
     // 内部状態
@@ -67,7 +72,8 @@ export function initRelay() {
         isFinished: false,
         isLoading: false,
         memoryTurns: DEFAULT_MEMORY_TURNS,
-        isShowingFinish: false
+        isShowingFinish: false,
+        selectedTitle: '' // タイトル生成で選択されたタイトル
     };
 
     // HTMLエスケープユーティリティ
@@ -140,7 +146,8 @@ export function initRelay() {
             isFinished: false,
             isLoading: false,
             memoryTurns: DEFAULT_MEMORY_TURNS,
-            isShowingFinish: false
+            isShowingFinish: false,
+            selectedTitle: ''
         };
         try {
             localStorage.removeItem(STORAGE_KEY);
@@ -301,6 +308,14 @@ export function initRelay() {
     // 完結画面の全文レンダリング（テキスト形式で表示）
     function renderFullStory() {
         fullStoryEl.textContent = buildPlainText();
+        // タイトル生成エリアを初期状態に戻す（新しい物語完結時など）
+        if (titleResult) titleResult.classList.add('hidden');
+        if (titleList) titleList.innerHTML = '';
+        if (titleError) titleError.textContent = '';
+        if (generateTitleBtn) {
+            generateTitleBtn.textContent = '✨ AIにタイトルをつけてもらう';
+            generateTitleBtn.disabled = false;
+        }
     }
 
     // プレーンテキスト形式で全文を生成
@@ -323,7 +338,9 @@ export function initRelay() {
     // Markdown形式で全文を生成
     function buildMarkdownText() {
         const lines = [];
-        const titleName = state.setting ? state.setting.slice(0, 20) : '直前リレー小説';
+        // 選択済みタイトルがあればそれを使い、なければ設定テキスト（先頭20文字）かデフォルトを使う
+        const titleName = state.selectedTitle
+            || (state.setting ? state.setting.slice(0, 20) : '直前リレー小説');
         lines.push(`# ${titleName}`);
         lines.push('');
 
@@ -615,6 +632,92 @@ export function initRelay() {
     restartBtn.addEventListener('click', () => {
         resetStory();
     });
+
+    // タイトル生成処理
+    if (generateTitleBtn) {
+        generateTitleBtn.addEventListener('click', async () => {
+            if (!state.isFinished || state.history.length === 0) return;
+
+            generateTitleBtn.disabled = true;
+            generateTitleBtn.textContent = 'AIがタイトルを考えています...';
+            if (titleError) titleError.textContent = '';
+            if (titleResult) titleResult.classList.add('hidden');
+
+            // 冒頭と末尾の各3エピソードを抜粋として渡す（トークン節約）
+            const headItems = state.history.slice(0, 3);
+            const tailItems = state.history.slice(-3);
+            const excerptItems = state.history.length <= 6
+                ? state.history
+                : [...headItems, { role: 'separator' }, ...tailItems];
+
+            const excerpt = excerptItems
+                .filter(item => item.role !== 'separator')
+                .map(item => {
+                    const speaker = item.role === 'user' ? '人間' : 'AI';
+                    return `【${speaker}】${item.content}`;
+                })
+                .join('\n\n');
+
+            const selectedModel = (modelSelect && modelSelect.value) ? modelSelect.value : 'gemini-3.5-flash-lite';
+
+            try {
+                const response = await fetch('/api/relay-title', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        model: selectedModel,
+                        setting: state.setting,
+                        excerpt
+                    })
+                });
+
+                let resData = {};
+                try {
+                    resData = await response.json();
+                } catch {
+                    if (!response.ok) {
+                        throw new Error(`通信エラーが発生しました (HTTP ${response.status})`);
+                    }
+                }
+
+                if (!response.ok) {
+                    throw new Error(resData.error || `タイトル生成に失敗しました (HTTP ${response.status})`);
+                }
+
+                const titles = resData.titles || [];
+                if (titles.length === 0) {
+                    throw new Error('タイトルが生成されませんでした。');
+                }
+
+                // タイトル候補ボタンを表示
+                if (titleList) {
+                    titleList.innerHTML = titles.map(t =>
+                        `<button type="button" class="relay-title-candidate">${escapeHtml(t)}</button>`
+                    ).join('');
+
+                    titleList.querySelectorAll('.relay-title-candidate').forEach(btn => {
+                        btn.addEventListener('click', () => {
+                            // 選択済みスタイルを切り替える
+                            titleList.querySelectorAll('.relay-title-candidate').forEach(b => b.classList.remove('selected'));
+                            btn.classList.add('selected');
+                            state.selectedTitle = btn.textContent;
+                            saveState();
+                        });
+                    });
+                }
+
+                if (titleResult) titleResult.classList.remove('hidden');
+                generateTitleBtn.textContent = '✨ 再生成する';
+                generateTitleBtn.disabled = false;
+
+            } catch (error) {
+                console.error('[relay-title] タイトル生成エラー:', error);
+                if (titleError) titleError.textContent = error.message || 'タイトルの生成に失敗しました。';
+                generateTitleBtn.textContent = '✨ AIにタイトルをつけてもらう';
+                generateTitleBtn.disabled = false;
+            }
+        });
+    }
 
     copyBtn.addEventListener('click', async () => {
         const textToCopy = buildPlainText();
