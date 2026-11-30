@@ -125,6 +125,21 @@ export default async function handler(request, response) {
 
     console.log(`[relay] リクエスト受信: model=${selectedModel}, turn=${cleanTurn}, keepTurns=${cleanKeepTurns}, settingLength=${cleanSetting.length}`);
 
+    // 開始前チェックモード: 共通設定のModerationのみを行い、AI生成はしない
+    // （設定が不適切な場合に、本文を書く前に設定画面で直せるようにするための事前確認）
+    if (request.body?.checkOnly === true) {
+        if (cleanSetting) {
+            const check = await checkWithModerationAPI([{ key: 'setting', text: cleanSetting }]);
+            if (!check.ok) {
+                if (check.flaggedKey === 'setting') {
+                    return response.status(400).json({ error: "共通設定に不適切な表現が含まれています。設定を変更してください。" });
+                }
+                return response.status(500).json({ error: "コンテンツの確認ができなかったため、開始できませんでした。しばらく経ってから再度お試しください。" });
+            }
+        }
+        return response.status(200).json({ ok: true });
+    }
+
     // models.json に定義された軽量モデル以外は拒否
     const modelInfo = localValidModels.get(selectedModel);
     if (!selectedModel || !modelInfo || !modelInfo.lightweight) {

@@ -47,12 +47,13 @@ export default async function handler(request, response) {
     const {
         model: selectedModel,
         setting = '',
-        // 本文全体ではなく冒頭と末尾の抜粋のみ受け取る（トークン節約）
+        // 全ターンをターン単位で切り詰めた抜粋を受け取る（トークン節約。組み立てはクライアント側）
         excerpt = ''
     } = request.body || {};
 
     const cleanSetting = String(setting || '').trim().slice(0, 100);
-    const cleanExcerpt = String(excerpt || '').trim().slice(0, 800);
+    // 上限は安全弁としての総量チェックのみ（ターン単位の切り詰めはクライアント側で行い、ここで後ろから切らない）
+    const cleanExcerpt = String(excerpt || '').trim().slice(0, 2000);
 
     console.log(`[relay-title] リクエスト受信: model=${selectedModel}, settingLength=${cleanSetting.length}, excerptLength=${cleanExcerpt.length}`);
 
@@ -84,6 +85,7 @@ ${cleanExcerpt}
 - タイトルを3つだけ出力してください。
 - 1行に1タイトル、番号や記号は付けず、タイトル文字列のみ記載してください。
 - 短くキャッチーな日本語タイトル（20文字以内）にしてください。
+- 抜粋はターンごとに省略されている場合があります。書かれていない展開を推測で補わないでください。
 - 解説・前置き・余分な文章は一切出力しないでください。`;
 
     try {
