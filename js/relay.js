@@ -69,6 +69,7 @@ export function initRelay() {
         setting: '',
         turn: 1,
         history: [], // { role: 'user' | 'model', content: string, turn: number }
+        isStarted: false,
         isFinished: false,
         isLoading: false,
         memoryTurns: DEFAULT_MEMORY_TURNS,
@@ -113,9 +114,12 @@ export function initRelay() {
                 if (parsed && typeof parsed.turn === 'number') {
                     state = Object.assign(state, parsed);
                     state.isLoading = false;
-                    const isStarted = (Array.isArray(parsed.history) && parsed.history.length > 0)
+                    const isStarted = Boolean(parsed.isStarted)
+                        || (Array.isArray(parsed.history) && parsed.history.length > 0)
+                        || Boolean(parsed.setting)
                         || parsed.turn > 1
                         || Boolean(parsed.isFinished);
+                    state.isStarted = isStarted;
                     // リレー小説を開始していない場合のみ、リロード時にデフォルト（3ターン）に戻す
                     // （開始している場合はその物語で設定した記憶ターン数を維持し、物語リセット時に3へ戻す）
                     if (isStarted) {
@@ -143,6 +147,7 @@ export function initRelay() {
             setting: '',
             turn: 1,
             history: [],
+            isStarted: false,
             isFinished: false,
             isLoading: false,
             memoryTurns: DEFAULT_MEMORY_TURNS,
@@ -221,7 +226,7 @@ export function initRelay() {
         }
 
         // 進行中の場合
-        if (state.history.length > 0 || state.setting || state.turn > 1) {
+        if (state.isStarted || state.history.length > 0 || state.setting || state.turn > 1) {
             setupView.classList.add('hidden');
             storyView.classList.remove('hidden');
             finishView.classList.add('hidden');
@@ -543,9 +548,11 @@ export function initRelay() {
         state.setting = settingText;
         state.turn = 1;
         state.history = [];
+        state.isStarted = true;
         state.isFinished = false;
         state.isShowingFinish = false;
         state.isLoading = false;
+        state.selectedTitle = '';
         saveState();
         render();
     });
